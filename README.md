@@ -1,41 +1,37 @@
-# Lab 12: Bike Demand Planner
+# Lab 12 - Bike Demand Prediction App
 
-## User and decision
-A bicycle rental station operator decides whether to arrange extra bicycles for a given hour.
-**Cutoff: 100 rentals per hour**, a scenario assumption that available capacity is 100 bicycles.
-A missed shortage (lost customers) is assumed to cost more than an unnecessary delivery.
+This is my open-ended lab for Data Science (CS-402L). The app is for a bike rental operator. It estimates rentals for one hour and warns if demand may reach 100 or more. I assumed the station has 100 bikes available, and that running short is worse than sending extra bikes.
 
-## Data
-UCI Bike Sharing Dataset, `hour.csv` (Fanaee-T, 2013, CC BY 4.0, https://doi.org/10.24432/C5W894).
-City-wide Washington, D.C. counts, 2011–2012. Place it at `data/hour.csv`; if absent, the training script downloads it.
-Units: target in bikes per hour; temperature °C (`temp`×41); humidity % (`hum`×100); wind km/h (`windspeed`×67).
+## Dataset
+I used `hour.csv` from the [UCI Bike Sharing Dataset](https://doi.org/10.24432/C5W894) (Fanaee-T, 2013, CC BY 4.0). It has city-wide data from Washington, D.C. for 2011-2012. Put the file in `data/`. Rentals are counted per hour, temperature is in °C, humidity in % and wind speed in km/h.
 
-## Run
+## How to run
     python -m pip install -r requirements.txt
     python train_model.py
     python check_app.py
     python -m streamlit run app.py
 
-## Pandas findings
-- `df.info()` / `isna()` / `duplicated()`: 17,379 rows, 0 missing, 0 duplicates. 17,379 rows after cleaning.
-- Cleaning decision: 22 rows had 0% humidity, which is physically implausible. The rows are kept (their counts are valid),
-  humidity is set to missing and filled with the training median inside the pipeline.
-- Training rows: mean demand is 5.1 at 04:00, 276.4 at 08:00 and 352.4 at 17:00. So hour is one-hot encoded, not treated as linear.
-- Excluded: `casual`, `registered` (they add up to `cnt`), `instant` (identifier), `dteday`, `yr`, `season` (month covers it), `atemp`.
-- Weather inputs assume a forecast is available. The models were trained on observed weather, so real accuracy may be lower.
+## What I found in the data
+The data has 17,379 rows with no missing values or duplicates. I noticed 22 rows with 0% humidity, which is not realistic. I kept those rows because the rental counts are fine, and filled humidity with the training median. The row count stayed at 17,379.
 
-## Split (time order, same for all models, seed 42)
+In the training data, the average is about 5 rentals at 4 am, 276 at 8 am and 352 at 5 pm. Since demand does not rise in a straight line, I treated hour as a category.
+
+I did not use `casual` and `registered` because they add up to the target. I also left out `instant`, `dteday`, `yr`, `season` and `atemp`.
+
+## Train, validation and test split
+I split the data by date (60/20/20), because the app predicts future demand.
+
 | Part | Rows | Dates | Below 100 | 100 or more |
 |---|---|---|---|---|
 | Train 60% | 10,427 | 2011-01-01 to 2012-03-15 | 4,884 | 5,543 |
 | Validation 20% | 3,476 | 2012-03-15 to 2012-08-07 | 1,015 | 2,461 |
 | Test 20% | 3,476 | 2012-08-07 to 2012-12-31 | 1,111 | 2,365 |
 
-## Regression (validation)
-Linear Regression MAE **114.2 bikes**; training-median baseline **199.6 bikes**.
+## Regression
+On validation data, Linear Regression had an MAE of 114.2 bikes. Always guessing the training median gave 199.6.
 
-## Classifiers (validation)
-Primary metric, chosen before comparing: **F2**, which weights recall above precision.
+## Classifiers
+I used F2 as the main score because it gives more weight to recall.
 
 | Classifier | Key settings | F2 | Recall | Precision | Trade-off |
 |---|---|---|---|---|---|
@@ -44,17 +40,17 @@ Primary metric, chosen before comparing: **F2**, which weights recall above prec
 | Random Forest | 150 trees, leaf 4 | 0.935 | 0.924 | 0.982 | Few false alarms, larger model |
 | SVM | RBF, C=2, scaled | 0.925 | 0.911 | 0.988 | Highest precision, more misses |
 
-**Choice: Decision Tree**, with the highest F2 and recall.
+I selected the Decision Tree. It had the best F2 and missed the fewest busy hours, although it gave more false alarms than the others.
 
-## Independent test (evaluated once)
-Test MAE **116.3 bikes** (baseline 188.7). F2 0.894, recall 0.885, precision 0.931.
+## Test results
+The test MAE was 116.3 bikes (median baseline: 188.7). The Decision Tree scored 0.894 F2, 0.885 recall and 0.931 precision.
 
 | | Predicted normal | Predicted high |
 |---|---|---|
 | Actual normal | 956 | 155 (unneeded delivery) |
 | Actual high | 271 (missed shortage) | 2094 |
 
-## Documented checks
+## Checks
 Common inputs: Tuesday, June, clear, not a holiday, humidity 55%, wind 12 km/h.
 
 | Case | Inputs | Expected | Actual (app and direct Python match) |
@@ -64,13 +60,4 @@ Common inputs: Tuesday, June, clear, not a holiday, humidity 55%, wind 12 km/h.
 | Invalid | hour 25, temp "abc" | Both fields named, no prediction | As expected |
 
 ## Limitations
-- Linear Regression can give negative demand (the 03:00 case). The app shows 0 and keeps the raw value visible.
-- An average error of about 116 bikes is large next to a cutoff of 100, so treat the estimate as rough.
-- City-wide historical data is not one station's demand. Check current stock and local events before acting.
-
-## Screenshots
-Add your three browser screenshots as `screenshots/below.png`, `above.png` and `invalid.png`.
-
-![Below cutoff](screenshots/below.png)
-![Above cutoff](screenshots/above.png)
-![Invalid entry](screenshots/invalid.png)
+The regression can predict negative rentals, for example at 3 am, so the app shows 0. Its average error is also large compared with the cutoff of 100. The data comes from a whole city, so an operator should check current stock and local events before acting.
